@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Columnar Transposition Visualizer</title>
+    <style>
+        :root {
+            --bg-color: #ffffff;
+            --grid-border: #dcdcdc;
+            --keyword-color: #2c3e50;
+            --plaintext-color: #27ae60;
+            --ciphertext-color: #8e44ad;
+            --highlight-color: #f1c40f;
+        }
+
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; padding: 20px; background: #f0f2f5; overflow-x: hidden; }
+        #layout { display: grid; grid-template-columns: 1fr 320px; gap: 25px; }
+        #viz-container { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); min-height: 650px; }
+        #controls { background: #fff; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); height: fit-content; }
+
+        .grid-container { 
+            display: grid; 
+            margin-bottom: 40px; 
+            font-family: 'Courier New', monospace; 
+            font-size: 22px;
+            font-weight: bold;
+            /* Height is set dynamically by JS */
+        }
+
+        .cell {
+            width: 45px; height: 45px;
+            display: flex; align-items: center; justify-content: center;
+            border: 1px solid transparent; 
+            transition: background 0.2s, border 0.4s, opacity 0.5s, transform 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+            box-sizing: border-box;
+        }
+
+        .cell.show-border { border-color: var(--grid-border); }
+        .cell.highlight { background-color: var(--highlight-color) !important; color: black !important; }
+
+        .keyword-cell { color: var(--keyword-color); border-bottom: 2px solid #eee; }
+        .number-cell { color: var(--keyword-color); font-size: 18px; }
+        .plaintext-cell { color: var(--plaintext-color); }
+
+        #output-area { border-top: 2px solid #eee; padding-top: 20px; }
+        .output-label { font-weight: bold; color: #555; display: block; margin: 15px 0 5px 0; font-size: 0.9em; text-transform: uppercase; }
+        .text-stream { font-family: 'Courier New', monospace; font-size: 1.2em; letter-spacing: 1px; min-height: 1.5em; position: relative; }
+        
+        .char-span { display: inline-block; min-width: 10px; transition: background 0.2s; }
+        .char-span.active { background: var(--highlight-color); color: black; border-radius: 2px; }
+        .hidden-pt { opacity: 0; }
+
+        button { 
+            width: 100%; padding: 12px; margin: 8px 0; cursor: pointer;
+            background: #34495e; color: white; border: none; border-radius: 6px; font-weight: bold;
+        }
+        button:hover { background: #2c3e50; }
+        input { width: 100%; padding: 10px; margin-bottom: 15px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
+    </style>
+</head>
+<body>
+
+<div id="layout">
+    <div id="viz-container">
+        <div id="animation-grid" class="grid-container"></div>
+        <div id="output-area">
+            <span class="output-label">Plaintext Message</span>
+            <div id="pt-display" class="text-stream"></div>
+            <span class="output-label">Ciphertext Stream</span>
+            <div id="ct-display" class="text-stream"></div>
+        </div>
+    </div>
+
+    <div id="controls">
+        <label>Keyword</label>
+        <input type="text" id="keyword-input" value="HALIFAX">
+        <label>Message</label>
+        <input type="text" id="message-input" value="LET US HEAR FROM YOU AT ONCE CONCERNING JEWELS.">
+        <button onclick="run('encrypt')">Encrypt</button>
+        <button onclick="run('decrypt')">Decrypt</button>
+    </div>
+</div>
+
+<script>
+    const gridEl = document.getElementById('animation-grid');
+    const ptDisplay = document.getElementById('pt-display');
+    const ctDisplay = document.getElementById('ct-display');
+    let isRunning = false;
+
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const STEP_PAUSE = 800;
+
+    async function run(mode) {
+        if (isRunning) return;
+        isRunning = true;
+        
+        // --- PRE-CALCULATION ---
+        const key = document.getElementById('keyword-input').value.toUpperCase().replace(/[^A-Z]/g, '');
+        const rawPt = document.getElementById('message-input').value.toUpperCase();
+        const ptAlpha = rawPt.replace(/[^A-Z]/g, '');
+        const cols = key.length;
+        const rows = Math.ceil(ptAlpha.length / cols);
+        const paddedPt = ptAlpha.padEnd(cols * rows, 'X');
+
+        // Total grid rows = Keyword (1) + Numbers (1) + Plaintext Rows
+        const totalRows = 2 + rows;
+        const cellSize = 45;
+        
+        // Reset and fix the grid container size immediately
+        gridEl.innerHTML = '';
+        gridEl.style.height = `${totalRows * cellSize}px`;
+        gridEl.style.gridTemplateColumns = `repeat(${cols}, ${cellSize}px)`;
+        gridEl.style.gridTemplateRows = `repeat(${totalRows}, ${cellSize}px)`;
+        
+        ctDisplay.innerHTML = '';
+        ptDisplay.innerHTML = '';
+
+        let keyArr = key.split('').map((char, idx) => ({ char, idx }));
+        keyArr.sort((a, b) => a.char.localeCompare(b.char) || a.idx - b.idx);
+        let order = new Array(cols);
+        keyArr.forEach((item, i) => { order[item.idx] = i + 1; });
+
+        // 1. Keyword Animation
+        const keywordCells = [];
+        for(let i=0; i<cols; i++) {
+            const cell = createCell(key[i], 'keyword-cell');
+            gridEl.appendChild(cell);
+            keywordCells.push(cell);
+            cell.classList.add('highlight'); await sleep(150); cell.classList.remove('highlight');
+        }
+        await sleep(STEP_PAUSE);
+
+        const numCells = [];
+        for(let i=0; i<cols; i++) {
+            const cell = createCell('', 'number-cell');
+            gridEl.appendChild(cell);
+            numCells.push(cell);
+        }
+
+        if(mode === 'encrypt') {
+            const ptSpans = rawPt.split('').map(c => {
+                const s = document.createElement('span'); s.textContent = c;
+                s.className = 'char-span';
+                ptDisplay.appendChild(s); return s;
+            });
+
+            const ptCells = [];
+            let fullIdx = 0;
+            for(let i=0; i < paddedPt.length; i++) {
+                while(fullIdx < rawPt.length && !/[A-Z]/.test(rawPt[fullIdx])) { fullIdx++; }
+                const cell = createCell(paddedPt[i], 'plaintext-cell');
+                gridEl.appendChild(cell);
+                ptCells.push(cell);
+                cell.classList.add('highlight');
+                if(ptSpans[fullIdx]) ptSpans[fullIdx].classList.add('active');
+                await sleep(100);
+                cell.classList.remove('highlight');
+                if(ptSpans[fullIdx]) ptSpans[fullIdx].classList.remove('active');
+                fullIdx++;
+            }
+            await sleep(STEP_PAUSE);
+            document.querySelectorAll('.cell').forEach(c => c.classList.add('show-border'));
+            await sleep(STEP_PAUSE);
+
+            let sortedOrder = [...order].map((val, idx) => ({val, idx})).sort((a,b) => a.val - b.val);
+            for(let item of sortedOrder) {
+                numCells[item.idx].textContent = item.val;
+                numCells[item.idx].classList.add('highlight');
+                keywordCells[item.idx].classList.add('highlight');
+                await sleep(300);
+                numCells[item.idx].classList.remove('highlight');
+                keywordCells[item.idx].classList.remove('highlight');
+            }
+            await sleep(STEP_PAUSE);
+
+            let ciphertext = "";
+            for(let n=1; n <= cols; n++) {
+                let colIdx = order.indexOf(n);
+                for(let r=0; r<rows; r++) {
+                    let cellIdx = (2 * cols) + (r * cols) + colIdx;
+                    let char = paddedPt[r * cols + colIdx];
+                    gridEl.children[cellIdx].classList.add('highlight');
+                    ciphertext += char;
+                    ctDisplay.innerHTML = ciphertext.slice(0,-1) + `<span class="char-span active">${char}</span>`;
+                    await sleep(150);
+                    gridEl.children[cellIdx].classList.remove('highlight');
+                }
+                ctDisplay.innerHTML = ciphertext;
+                await sleep(STEP_PAUSE);
+            }
+
+        } else {
+            // --- DECRYPTION ---
+            let ciphertext = "";
+            for(let n=1; n<=cols; n++){
+                let cIdx = order.indexOf(n);
+                for(let r=0; r<rows; r++) ciphertext += paddedPt[r*cols + cIdx];
+            }
+            const ctSpans = ciphertext.split('').map(c => {
+                const s = document.createElement('span'); s.textContent = c;
+                s.className = 'char-span';
+                ctDisplay.appendChild(s); return s;
+            });
+
+            let sortedOrder = [...order].map((val, idx) => ({val, idx})).sort((a,b) => a.val - b.val);
+            for(let item of sortedOrder) {
+                numCells[item.idx].textContent = item.val;
+                numCells[item.idx].classList.add('highlight'); await sleep(150); numCells[item.idx].classList.remove('highlight');
+            }
+            await sleep(STEP_PAUSE);
+
+            const ptCells = [];
+            for(let i=0; i<cols*rows; i++) {
+                const cell = createCell('', 'plaintext-cell show-border');
+                gridEl.appendChild(cell);
+                ptCells.push(cell);
+            }
+            await sleep(STEP_PAUSE);
+
+            let ctPtr = 0;
+            for(let n=1; n<=cols; n++) {
+                let colIdx = order.indexOf(n);
+                for(let r=0; r<rows; r++) {
+                    let cellIdx = (r * cols) + colIdx;
+                    if(ctSpans[ctPtr]) ctSpans[ctPtr].classList.add('active');
+                    ptCells[cellIdx].textContent = ciphertext[ctPtr];
+                    ptCells[cellIdx].classList.add('highlight');
+                    await sleep(150);
+                    if(ctSpans[ctPtr]) ctSpans[ctPtr].classList.remove('active');
+                    ptCells[cellIdx].classList.remove('highlight');
+                    ctPtr++;
+                }
+                await sleep(STEP_PAUSE);
+            }
+
+            keywordCells.forEach(c => c.style.opacity = '0');
+            numCells.forEach(c => c.style.opacity = '0');
+            ptCells.forEach(c => c.classList.remove('show-border'));
+            await sleep(STEP_PAUSE);
+
+            ptDisplay.innerHTML = rawPt.split('').map(c => `<span class="char-span hidden-pt">${c}</span>`).join('');
+            const finalSpans = ptDisplay.querySelectorAll('span');
+            let alphaPtr = 0;
+            for(let r=0; r<rows; r++) {
+                for(let c=0; c<cols; c++) {
+                    const cell = ptCells[r * cols + c];
+                    while(alphaPtr < finalSpans.length && !/[A-Z]/.test(finalSpans[alphaPtr].textContent)) {
+                        finalSpans[alphaPtr].style.opacity = '1';
+                        alphaPtr++;
+                    }
+                    if(alphaPtr < finalSpans.length) {
+                        const target = finalSpans[alphaPtr];
+                        const rS = cell.getBoundingClientRect();
+                        const rT = target.getBoundingClientRect();
+                        cell.style.transform = `translate(${rT.left - rS.left}px, ${rT.top - rS.top}px)`;
+                        alphaPtr++;
+                    } else {
+                        cell.style.opacity = '0';
+                    }
+                }
+                await sleep(150);
+            }
+        }
+        isRunning = false;
+    }
+
+    function createCell(text, className) {
+        const div = document.createElement('div');
+        div.className = 'cell ' + className;
+        div.textContent = text;
+        return div;
+    }
+</script>
+
+</body>
+</html>
