@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Keyword Column Sort Visualization</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #f4f7f6;
+            padding: 20px;
+        }
+
+        /* Controls Area */
+        .controls {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 30px;
+            display: flex;
+            gap: 10px;
+        }
+
+        input {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 1rem;
+        }
+
+        button {
+            padding: 8px 16px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        button:hover { background-color: #0056b3; }
+        button:disabled { background-color: #ccc; }
+
+        /* Render Area */
+        #render-area {
+            position: relative;
+            height: 150px;
+            width: 100%;
+            max-width: 800px;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            background: white;
+            border-radius: 8px;
+            padding: 40px;
+            overflow: hidden;
+        }
+
+        .column {
+            position: absolute;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: left 0.5s ease-in-out, top 0.5s ease-in-out;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 2rem;
+            font-weight: bold;
+            width: 40px;
+        }
+
+        .letter, .number {
+            width: 40px;
+            height: 50px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: background-color 0.3s;
+        }
+
+        .number {
+            color: green;
+        }
+
+        .highlight {
+            background-color: #ffeb3b;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="controls">
+        <input type="text" id="keyword-input" placeholder="Enter keyword..." maxlength="12">
+        <button id="render-btn">Render</button>
+    </div>
+
+    <div id="render-area">
+        </div>
+
+    <script>
+        const input = document.getElementById('keyword-input');
+        const btn = document.getElementById('render-btn');
+        const container = document.getElementById('render-area');
+        
+        const GAP = 50; // Horizontal space between columns
+        const DELAY = 400; // Animation step delay
+
+        async function sleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        btn.addEventListener('click', async () => {
+            const word = input.value.toUpperCase().replace(/[^A-Z]/g, '');
+            if (!word) return;
+
+            // Setup
+            btn.disabled = true;
+            container.innerHTML = '';
+            const columns = [];
+
+            // 1. Type out keyword
+            for (let i = 0; i < word.length; i++) {
+                const col = document.createElement('div');
+                col.className = 'column';
+                col.style.left = `${(i * GAP) + 100}px`;
+                
+                const charEl = document.createElement('div');
+                charEl.className = 'letter highlight';
+                charEl.textContent = word[i];
+                
+                const numEl = document.createElement('div');
+                numEl.className = 'number';
+                
+                col.appendChild(charEl);
+                col.appendChild(numEl);
+                container.appendChild(col);
+                columns.push({ element: col, char: word[i], index: i, charEl, numEl });
+
+                await sleep(DELAY);
+                charEl.classList.remove('highlight');
+            }
+
+            await sleep(1000);
+
+            // 2. Type out numbers
+            for (let i = 0; i < columns.length; i++) {
+                const numEl = columns[i].numEl;
+                numEl.textContent = i + 1;
+                numEl.classList.add('highlight');
+                await sleep(DELAY);
+                numEl.classList.remove('highlight');
+            }
+
+            await sleep(1000);
+
+            // 3. Insertion Sort Logic (Alphabetical)
+            let sortedArr = [...columns];
+            
+            for (let i = 1; i < sortedArr.length; i++) {
+                let j = i;
+                // Highlight the moving column
+                sortedArr[j].charEl.classList.add('highlight');
+                sortedArr[j].numEl.classList.add('highlight');
+
+                while (j > 0 && sortedArr[j].char < sortedArr[j - 1].char) {
+                    // Swap in array
+                    [sortedArr[j], sortedArr[j - 1]] = [sortedArr[j - 1], sortedArr[j]];
+                    
+                    // Update visual positions
+                    updatePositions(sortedArr);
+                    await sleep(600);
+                    j--;
+                }
+                
+                sortedArr[j].charEl.classList.remove('highlight');
+                sortedArr[j].numEl.classList.remove('highlight');
+                await sleep(200);
+            }
+
+            await sleep(1000);
+
+            // 4. Final sequence highlight
+            for (let i = 0; i < sortedArr.length; i++) {
+                sortedArr[i].numEl.classList.add('highlight');
+                await sleep(DELAY);
+                sortedArr[i].numEl.classList.remove('highlight');
+            }
+
+            btn.disabled = false;
+        });
+
+        function updatePositions(arr) {
+            arr.forEach((colObj, index) => {
+                colObj.element.style.left = `${(index * GAP) + 100}px`;
+            });
+        }
+    </script>
+</body>
+</html>
